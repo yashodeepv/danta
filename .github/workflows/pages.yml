@@ -1,40 +1,79 @@
-# Publishes Spec Studio to GitHub Pages: a static site where Danta's Python runs in the browser.
-# One-time setup: repository Settings -> Pages -> Source: "GitHub Actions".
-name: pages
+name: Test and publish Studio
 
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  build:
+  compiler:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Test
-        run: python -m unittest danta.tests.test_spec danta.tests.test_sim danta.tests.test_check danta.tests.test_app
-      - name: Build the site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test compiler, simulator and Studio
+        run: >-
+          python -m unittest danta.tests.test_spec danta.tests.test_sim
+          danta.tests.test_check danta.tests.test_sexpr danta.tests.test_app
+          danta.tests.test_web_and_format
+      - name: Build Studio
         run: python tools/build_site.py --out _site
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
-  deploy:
-    needs: build
+  generated-project:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript, java]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        if: matrix.language == 'java'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check generated flows against the simulator
+        if: matrix.language == 'java'
+        run: python -m unittest danta.tests.test_codegen
+      - name: Verify generated backend and React app
+        run: python -m danta build danta/spec/examples/help_desk.spec.md --lang ${{ matrix.language }} --verify
+      - name: Exercise generated RabbitMQ consumer
+        env:
+          FLOW_STACK_TESTS: '1'
+          FLOW_STACK_LANGUAGE: ${{ matrix.language }}
+        run: |
+          docker info > /dev/null
+          python -m unittest danta.tests.test_stack.Stacks.test_batch_reminders_flow_through_the_real_stack
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [compiler, generated-project]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

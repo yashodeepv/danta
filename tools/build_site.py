@@ -127,7 +127,7 @@ def main():
         f.write(bundle())
     open(os.path.join(a.out, '.nojekyll'), 'w').close()
     for skill in ('danta-skill.md', 'danta-design-skill.md'):
-        src = os.path.join(ROOT, 'tools', skill)
+        src = os.path.join(ROOT, 'danta', 'app', skill)
         dst = os.path.join(a.out, skill)
         with open(src) as f:
             with open(dst, 'w') as g:

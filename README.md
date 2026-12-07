@@ -18,10 +18,11 @@ three languages, and every line is checked before you get it.
    graph, and rejects anything ambiguous with the rule broken and the line.
 3. **Business people review flowcharts, not code.** Spec Studio draws every
    flow and previews every screen.
-4. **Every path is simulated.** Danta invents inputs until each branch of
-   each flow has run. Those runs become the tests.
-5. **Whole projects are generated and verified.** Each project runs its own
-   tests before you get it, in three flavours:
+4. **Flows are simulated.** Danta generates inputs, service replies, and initial
+   records, reports the edge coverage achieved, and turns those runs into tests.
+5. **Whole projects come with runnable tests.** Use `danta build --verify` to run
+   the generated test suites and check the web build. The command exits successfully
+   only when verification completes for every selected language:
    - Python: FastAPI
    - JavaScript: Express
    - Java: Spring Boot

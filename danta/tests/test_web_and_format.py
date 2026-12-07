@@ -1,6 +1,10 @@
 """Tests for indent_java (format.py) and the browser API (web.py)."""
 
 import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import textwrap
 import unittest
 
@@ -100,6 +104,23 @@ class WebAPI(unittest.TestCase):
         p = self.web.api_prompt()
         self.assertIsInstance(p, str)
         self.assertGreater(len(p), 100)
+
+    def test_design_prompt_from_standalone_site_archive(self):
+        from tools.build_site import bundle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp, 'danta.zip')
+            archive.write_bytes(bundle())
+            program = ("import sys; sys.path.insert(0, sys.argv[1]); "
+                       "from danta.web import api_design_prompt; print(api_design_prompt(sys.stdin.read()))")
+            spec = Path('danta/spec/examples/help_desk.spec.md').read_text()
+            proc = subprocess.run([sys.executable, '-I', '-c', program, str(archive)],
+                                  cwd=tmp, input=spec, capture_output=True, text=True, check=True)
+        result = json.loads(proc.stdout)
+        self.assertTrue(result['ok'])
+        self.assertIn('System: help-desk', result['prompt'])
+        self.assertIn('open_ticket', result['prompt'])
+        self.assertNotIn('{{system_context}}', result['prompt'])
 
     def test_examples_is_valid_json_list(self):
         raw = self.web.api_examples()

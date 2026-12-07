@@ -10,6 +10,9 @@ from danta.ir2.types import BOOL, INT, STR, ListT, RecordT
 
 def random_value(rng, t, cat, field=None, list_len=(0, 4)):
     if t == INT:
+        boundaries = getattr(cat, 'int_boundaries', {}).get(field)
+        if boundaries and rng.random() < 0.75:
+            return rng.choice(boundaries)
         lo, hi = cat.int_range(field)
         return rng.randint(lo, hi)
     if t == BOOL:

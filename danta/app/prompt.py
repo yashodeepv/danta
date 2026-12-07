@@ -5,6 +5,10 @@ prompt can never drift from the grammar the compiler actually accepts.
 """
 
 import os
+from importlib.resources import files
+
+from danta.design.context import extract, format_for_prompt
+from danta.spec import compile_spec
 
 SPEC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'spec')
 
@@ -95,3 +99,12 @@ def build_prompt():
             + '\n========== EXAMPLE SPEC ==========\n\n```markdown\n' + example_spec() + '```\n'
             + '\n========== EXAMPLE SPEC WITH SCREENS ==========\n\n```markdown\n' + screens_example() + '```\n'
             + '\n========== USE CASE ==========\n\n')
+
+
+def design_prompt(spec):
+    result = compile_spec(spec)
+    if result.errors:
+        return {'ok': False, 'error': f'{len(result.errors)} backend spec error(s) — fix those first'}
+    context = extract(result)
+    template = files('danta.app').joinpath('danta-design-skill.md').read_text(encoding='utf-8')
+    return {'ok': True, 'context': context, 'prompt': template.replace('{{system_context}}', format_for_prompt(context))}

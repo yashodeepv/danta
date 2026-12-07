@@ -133,6 +133,9 @@ def readme_section(system, port, run_line):
         lines.append('- Emails the flows send: http://localhost:8025 (Mailpit)')
     if n['rabbitmq']:
         lines.append('- Topics: RabbitMQ console at http://localhost:15672 (guest / guest)')
+        lines.append('- A consumer requeues a handler exception once. A failed redelivery or a flow error '
+                     'sends the payload to the durable `<service>.<flow>.dead` queue. Inspect this queue '
+                     'before replaying a message. Handlers may repeat effects performed before a failure.')
     if n['mongo']:
         lines.append('- Data: MongoDB at `mongodb://localhost:27017`')
     lines += ['', 'The stack enables the admin API (`ADMIN_API=1`), handy for trying flows that aren\'t',

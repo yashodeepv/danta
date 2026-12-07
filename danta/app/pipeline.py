@@ -59,13 +59,18 @@ class FlowHints:
                             self.strings.setdefault(f, set()).add(y.v)
                 if isinstance(n, ArrLoop) and n.pred and isinstance(n.arr, Pluck) and n.pred[0] in ('gt', 'lt'):
                     self.ints.setdefault(n.arr.field, set()).add(n.pred[1])
+        self.int_boundaries = {
+            field: sorted({value + delta for value in thresholds for delta in (-1, 0, 1)
+                           if -(2**31) <= value + delta < 2**31})
+            for field, thresholds in self.ints.items()
+        }
         self.strings = {k: sorted(v) + ['other'] for k, v in self.strings.items()}
 
     def int_range(self, field):
         ks = self.ints.get(field)
         if not ks:
             return (0, 1000)
-        return (min(0, min(ks) - 10), max(ks) * 2 + 10)
+        return (max(-(2**31), min(0, min(ks) - 10)), min(2**31 - 1, max(1000, max(ks) + 10)))
 
     def string_pool(self, field):
         return self.strings.get(field, ['alpha', 'beta'])
@@ -193,9 +198,9 @@ def build(text, seed=0):
             item['coverage'] = cov
             for name, sc in scenarios.items():
                 try:
-                    r = run(flow, sc['input'], sc.get('mocks', {}))
+                    r = run(flow, sc['input'], sc.get('mocks', {}), sc.get('store'))
                     item['runs'].append({'name': name, 'input': sc['input'], 'mocks': sc.get('mocks', {}),
-                                         'status': r.status, 'response': r.response, 'error': r.error,
+                                         'store': sc.get('store', {}), 'status': r.status, 'response': r.response, 'error': r.error,
                                          'path': r.path(), 'edges': [list(e) for e in r.edges],
                                          'effects': [summary(e) for e in r.effects]})
                 except SimError as e:

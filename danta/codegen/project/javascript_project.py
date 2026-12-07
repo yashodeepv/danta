@@ -320,6 +320,7 @@ export class RabbitTopics {
         const connection = await amqp.connect(this.url);
         const channel = await connection.createChannel();
         await channel.assertExchange(RabbitTopics.EXCHANGE, 'topic', { durable: true });
+        this.connection = connection;
         this.channel = channel;
         return channel;
       } catch {
@@ -343,18 +344,50 @@ export class RabbitTopics {
       for (const name of names) {
         const queue = `${this.service}.${name}`;
         await channel.assertQueue(queue, { durable: true });
+        const dead = queue + '.dead';
+        await channel.assertQueue(dead, { durable: true });
         await channel.bindQueue(queue, RabbitTopics.EXCHANGE, topic);
         await channel.consume(queue, async (msg) => {
+          if (!msg) return;
           try {
-            await handle(name, JSON.parse(msg.content.toString()));
+            const result = await handle(name, JSON.parse(msg.content.toString()));
+            if (result.status === 'ok') {
+              channel.ack(msg);
+              return;
+            }
+            console.warn(`flow ${name} rejected a message`, result.error);
           } catch (e) {
             console.error(`flow ${name} failed on a message`, e);
+            if (!msg.fields.redelivered) {
+              channel.nack(msg, false, true);
+              return;
+            }
+          }
+          try {
+            await this.deadLetter(dead, msg);
+          } catch (e) {
+            console.error(`could not dead-letter a message for ${name}`, e);
+            channel.nack(msg, false, true);
+            return;
           }
           channel.ack(msg);
         });
       }
     }
     console.log(`consuming ${Object.keys(subscribers).join(', ')}`);
+  }
+
+  async deadLetter(queue, msg) {
+    const channel = await this.connection.createConfirmChannel();
+    try {
+      let returned = false;
+      channel.on('return', () => { returned = true; });
+      channel.sendToQueue(queue, msg.content, { ...msg.properties, persistent: true, mandatory: true });
+      await channel.waitForConfirms();
+      if (returned) throw new Error(`unroutable dead letter for ${queue}`);
+    } finally {
+      await channel.close();
+    }
   }
 
   asFunction() { return (topic, message) => this.publish(topic, message); }

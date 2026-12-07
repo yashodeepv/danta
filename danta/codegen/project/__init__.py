@@ -70,7 +70,8 @@ def verify_project(files, language, timeout=120):
             m = re.search(r'Ran (\d+) tests?', text)
             total = int(m.group(1)) if m else 0
             fails = sum(int(x) for x in re.findall(r'(?:failures|errors)=(\d+)', text))
-            passed = total - fails if p.returncode == 0 or fails else 0
+            skipped = re.search(r'skipped=(\d+)', text)
+            passed = total - fails - (int(skipped.group(1)) if skipped else 0)
         elif language == 'java':
             mvn = shutil.which('mvn')
             if mvn is None:
@@ -80,7 +81,7 @@ def verify_project(files, language, timeout=120):
             text = p.stdout + p.stderr
             runs = re.findall(r'Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)(?!,)', text)
             total, fails = (int(runs[-1][0]), int(runs[-1][1]) + int(runs[-1][2])) if runs else (0, 0)
-            passed = total - fails
+            passed = total - fails - (int(runs[-1][3]) if runs else 0)
             if p.returncode != 0 and not runs:
                 text = '\n'.join(l for l in text.splitlines() if 'ERROR' in l or 'error:' in l) or text
         else:
@@ -95,9 +96,10 @@ def verify_project(files, language, timeout=120):
             p = subprocess.run(['node', '--test', '--test-reporter=tap', *tests], cwd=root,
                                capture_output=True, text=True, timeout=timeout)
             text = p.stdout + p.stderr
-            pm, fm = re.search(r'# pass (\d+)', text), re.search(r'# fail (\d+)', text)
-            passed, fails = int(pm.group(1)) if pm else 0, int(fm.group(1)) if fm else 0
-            total = passed + fails
+            pm = re.search(r'# pass (\d+)', text)
+            passed = int(pm.group(1)) if pm else 0
+            count = re.search(r'# tests (\d+)', text)
+            total = int(count.group(1)) if count else 0
         ok = p.returncode == 0 and total > 0 and passed == total
         rep = {'status': 'verified' if ok else 'failed', 'passed': passed, 'total': total,
                'detail': '' if ok else text.strip()[-3000:]}
@@ -109,7 +111,8 @@ def verify_project(files, language, timeout=120):
 
 def _merge(backend, web):
     if web['status'] == 'not verified':
-        return {**backend, 'detail': (backend['detail'] + '\nweb/: ' + web['detail']).strip()}
+        return {**backend, 'status': 'failed' if backend['status'] == 'failed' else 'not verified',
+                'detail': (backend['detail'] + '\nweb/: ' + web['detail']).strip()}
     ok = backend['status'] == 'verified' and web['status'] == 'verified'
     detail = '\n'.join(d for d in (backend['detail'], web['detail'] and 'web/: ' + web['detail']) if d)
     return {'status': 'verified' if ok else 'failed', 'passed': backend['passed'] + web['passed'],

@@ -17,4 +17,4 @@ danta = "danta.cli:main"
 include = ["danta*"]
 
 [tool.setuptools.package-data]
-danta = ["spec/*.md", "spec/examples/*.md", "app/static/*", "examples/*.json", "gen/catalogs/*.json"]
+danta = ["spec/*.md", "spec/examples/*.md", "app/static/*", "app/*.md", "examples/*.json", "gen/catalogs/*.json"]

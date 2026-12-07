@@ -3,7 +3,7 @@
     danta check    SPEC                 validate a spec; exit 1 on errors
     danta show     SPEC                 print each compiled flow as an outline
     danta compile  SPEC [--out DIR]     write each flow as IR2 JSON
-    danta simulate SPEC                 run every path of every flow; show the test runs
+    danta simulate SPEC                 show generated test runs and edge coverage
     danta build    SPEC [--out DIR]     generate the projects (Python, JavaScript, Spring Boot)
                    [--lang python,javascript,java] [--verify]
     danta studio   [--port 8765] [--no-browser]
@@ -33,7 +33,7 @@ def simulate(path):
         if f.get('blocked'):
             print(f"{f['name']}: {f['blocked']}")
             continue
-        print(f"{f['name']}  ({len(f['runs'])} test runs, {round(f['coverage'] * 100)}% of paths)")
+        print(f"{f['name']}  ({len(f['runs'])} test runs, {round(f['coverage'] * 100)}% edge coverage)")
         for r in f['runs']:
             outcome = 'ok' if r['status'] == 'ok' else f"error: {r['error']}"
             print(f"  {r['name']:4} {outcome}")
@@ -62,7 +62,9 @@ def build_projects(path, out_dir, langs, verify):
         if verify:
             r = verify_project(p['files'], lang)
             line += f"  tests {r['status']} {r['passed']}/{r['total']}"
-            failed |= r['status'] == 'failed'
+            if r['status'] != 'verified':
+                failed = True
+                line += f"\n  {r['detail']}"
         print(line)
     return 1 if failed else 0
 
@@ -91,7 +93,11 @@ def main(argv=None):
     if a.command == 'simulate':
         return simulate(a.spec)
     if a.command == 'build':
-        return build_projects(a.spec, a.out, [x.strip() for x in a.lang.split(',') if x.strip()], a.verify)
+        from danta.app.pipeline import LANGUAGES
+        langs = [x.strip() for x in a.lang.split(',')]
+        if any(lang not in LANGUAGES for lang in langs):
+            ap.error('--lang requires a comma-separated selection from ' + ', '.join(LANGUAGES))
+        return build_projects(a.spec, a.out, langs, a.verify)
     if a.command == 'studio':
         from danta.app.server import serve
         serve(a.port, not a.no_browser)

@@ -15,9 +15,9 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from danta.app.pipeline import build, project_zip, verify_language
-from danta.app.prompt import build_prompt, examples
+from danta.app.prompt import build_prompt, design_prompt, examples
 from danta.gen.correct import build_correction_prompt
-from danta.design.context import extract as extract_design_context, format_for_prompt as format_design_context
+from danta.design.context import extract as extract_design_context
 from danta.design.parser import parse_design
 from danta.design.validate import validate as validate_design
 from danta.design.codegen import generate as design_generate
@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(STATIC, 'studio.html'), 'rb') as f:
                 self.send(200, f.read(), 'text/html; charset=utf-8')
         elif self.path in ('/danta-skill.md', '/danta-design-skill.md'):
-            skill_file = os.path.join(os.path.dirname(os.path.dirname(STATIC)), '..', 'tools', self.path[1:])
+            skill_file = os.path.join(os.path.dirname(STATIC), self.path[1:])
             try:
                 with open(os.path.normpath(skill_file), 'rb') as f:
                     self.send(200, f.read(), 'text/markdown; charset=utf-8')
@@ -112,22 +112,7 @@ class Handler(BaseHTTPRequestHandler):
                 prompt = build_correction_prompt(spec, errors, attempt=attempt, max_attempts=max_attempts, user_note=user_note)
                 return self.json({'prompt': prompt, 'has_errors': True, 'error_count': len(errors)})
             if self.path == '/api/design-prompt':
-                from danta.spec import compile_spec
-                import os
-                res = compile_spec(spec)
-                if res.errors:
-                    return self.json({'ok': False, 'error': f'{len(res.errors)} backend spec error(s) — fix those first'})
-                ctx = extract_design_context(res)
-                context_text = format_design_context(ctx)
-                skill_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                          '..', 'tools', 'danta-design-skill.md')
-                try:
-                    with open(skill_path) as f:
-                        skill = f.read()
-                except OSError:
-                    skill = '(design skill file not found)'
-                prompt = skill.replace('{{system_context}}', context_text)
-                return self.json({'ok': True, 'prompt': prompt, 'context': ctx})
+                return self.json(design_prompt(spec))
             if self.path == '/api/design-build':
                 from danta.spec import compile_spec
                 design_spec_text = body.get('design_spec', '')

@@ -1289,7 +1289,8 @@ After: Your order has been placed.</pre>
         status.textContent = 'Note: backend spec has errors — prompt will have no backend context. ';
       }
       // No spec or spec errors: fetch the raw skill file and fill in the use case
-      const r = await fetch('/danta-design-skill.md');
+      const r = await fetch('danta-design-skill.md');
+      if (!r.ok) throw new Error('Design prompt download failed');
       let skill = await r.text();
       const ctxBlock = uc
         ? `No backend spec compiled yet.\n\nUSE CASE:\n${uc}`
@@ -1385,7 +1386,7 @@ After: Your order has been placed.</pre>
     const chips = [];
     chips.push(last.errors.length ? `<span class="chip err">${last.errors.length} error(s)</span>` : `<span class="chip ok">compiled</span>`);
     chips.push(`<span class="chip">${f.mode}</span>`, `<span class="chip">${f.steps.length} steps</span>`);
-    if (f.runs.length) chips.push(`<span class="chip ${f.coverage === 1 ? 'ok' : 'warn'}">${f.runs.length} test runs · ${Math.round(f.coverage * 100)}% of paths</span>`);
+    if (f.runs.length) chips.push(`<span class="chip ${f.coverage === 1 ? 'ok' : 'warn'}">${f.runs.length} test runs · ${Math.round(f.coverage * 100)}% edge coverage</span>`);
     for (const [lang, label] of LANGS) {
       const rep = (last.project || {})[lang]?.verification;
       if (!rep) continue;
@@ -1531,11 +1532,12 @@ After: Your order has been placed.</pre>
   function paneRuns(f) {
     if (!f.runs.length) { $('pane').innerHTML = blocked(f) || '<div class="empty">No test runs.</div>'; return; }
     const r = f.runs[runIdx];
-    $('pane').innerHTML = `<p class="hint">Invented inputs and service behaviours, chosen until every path through the flow was taken (${Math.round(f.coverage * 100)}%). The generated code must reproduce every one.</p>
+    $('pane').innerHTML = `<p class="hint">These scenarios cover ${Math.round(f.coverage * 100)}% of the flow’s edges. The generated tests check each scenario.</p>
       <div class="runs">${f.runs.map((x, i) => `<button class="run" data-i="${i}" aria-pressed="${i === runIdx}"><span class="n">${esc(x.name)}</span>
         <span class="p">${esc(x.path.join(' → '))}</span><span class="pill ${x.status}">${x.status}</span></button>`).join('')}</div>
       <dl class="kv"><dt>input</dt><dd>${esc(JSON.stringify(r.input))}</dd>
         ${Object.keys(r.mocks).length ? `<dt>services</dt><dd>${esc(JSON.stringify(r.mocks))}</dd>` : ''}
+        ${Object.keys(r.store || {}).length ? `<dt>initial records</dt><dd>${esc(JSON.stringify(r.store))}</dd>` : ''}
         <dt>effects</dt><dd>${r.effects.length ? `<ul>${r.effects.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : 'none'}</dd>
         <dt>result</dt><dd>${esc(r.status)}${r.response ? ` · ${esc(JSON.stringify(r.response))}` : ''}${r.error ? ` · ${esc(r.error)}` : ''}</dd></dl>`;
     $('pane').querySelectorAll('.run').forEach((b) => b.addEventListener('click', () => { runIdx = +b.dataset.i; paneRuns(f); renderFlow(); }));

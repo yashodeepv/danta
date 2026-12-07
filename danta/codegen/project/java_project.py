@@ -508,7 +508,10 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.MessageListener;
+import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
+import org.springframework.amqp.core.AcknowledgeMode;
+import org.springframework.amqp.rabbit.support.DefaultMessagePropertiesConverter;
+import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
@@ -545,16 +548,35 @@ containers.forEach(SimpleMessageListenerContainer::stop);
 private void listen(String topic, String flow, Function<Map<String, Object>, Map<String, Object>> run) {{
 String queue = "{system.name}." + flow;
 topics.admin.declareQueue(new Queue(queue, true));
+topics.admin.declareQueue(new Queue(queue + ".dead", true));
 topics.admin.declareBinding(BindingBuilder.bind(new Queue(queue, true)).to(new TopicExchange(RabbitTopics.EXCHANGE, true, false)).with(topic));
 SimpleMessageListenerContainer c = new SimpleMessageListenerContainer(topics.connections);
 c.setQueueNames(queue);
 c.setPrefetchCount(1);
-c.setMessageListener((MessageListener) m -> {{
+c.setAcknowledgeMode(AcknowledgeMode.MANUAL);
+c.setChannelTransacted(true);
+c.setMessageListener((ChannelAwareMessageListener) (m, channel) -> {{
+var props = m.getMessageProperties();
+long tag = props.getDeliveryTag();
 try {{
-run.apply(new LinkedHashMap<>(JSON.readValue(m.getBody(), Map.class)));
+var result = run.apply(new LinkedHashMap<>(JSON.readValue(m.getBody(), Map.class)));
+if ("ok".equals(result.get("status"))) {{
+channel.basicAck(tag, false);
+return;
+}}
+log.warn("flow {{}} rejected a message: {{}}", flow, result.get("error"));
 }} catch (Exception e) {{
 log.error("flow {{}} failed on a message", flow, e);
+if (!Boolean.TRUE.equals(props.getRedelivered())) {{
+channel.basicNack(tag, false, true);
+return;
 }}
+}}
+// The dead-letter publish and acknowledgement commit in the same channel transaction.
+channel.queueDeclarePassive(queue + ".dead");
+props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+channel.basicPublish("", queue + ".dead", new DefaultMessagePropertiesConverter().fromMessageProperties(props, "UTF-8"), m.getBody());
+channel.basicAck(tag, false);
 }});
 c.start();
 containers.add(c);

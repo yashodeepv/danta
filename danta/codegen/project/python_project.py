@@ -404,18 +404,38 @@ class RabbitTopics:
 
         def work():
             channel = self._connect()
+            channel.confirm_delivery()
             channel.basic_qos(prefetch_count=1)
             for topic, names in subscribers.items():
                 for name in names:
                     queue = f'{self.service}.{name}'
                     channel.queue_declare(queue, durable=True)
+                    channel.queue_declare(queue + ".dead", durable=True)
                     channel.queue_bind(queue, self.EXCHANGE, routing_key=topic)
 
-                    def on_message(ch, method, props, body, name=name):
+                    def on_message(ch, method, props, body, name=name, dead=queue + '.dead'):
                         try:
-                            handle(name, json.loads(body))
+                            result = handle(name, json.loads(body))
                         except Exception:
                             log.exception('flow %s failed on a message', name)
+                            if not method.redelivered:
+                                ch.basic_nack(method.delivery_tag, requeue=True)
+                                return
+                        else:
+                            if result['status'] == 'ok':
+                                ch.basic_ack(method.delivery_tag)
+                                return
+                            log.warning('flow %s rejected a message: %s', name, result['error'])
+
+                        try:
+                            ch.basic_publish('', dead, body, mandatory=True, properties=self.pika.BasicProperties(
+                                content_type=props.content_type, delivery_mode=2, headers=props.headers,
+                                message_id=props.message_id, correlation_id=props.correlation_id))
+                        except self.pika.exceptions.AMQPError:
+                            log.exception('could not dead-letter a message for %s', name)
+                            if ch.is_open:
+                                ch.basic_nack(method.delivery_tag, requeue=True)
+                            return
                         ch.basic_ack(method.delivery_tag)
 
                     channel.basic_consume(queue, on_message)

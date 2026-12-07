@@ -1,5 +1,11 @@
 """Spec Studio's backend: prompt, fence stripping, and the build pipeline."""
 
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from danta.app.pipeline import build, strip_fences, verify_language
@@ -39,6 +45,44 @@ class Pipeline(unittest.TestCase):
         self.assertIn('leave-desk/pom.xml', r['project']['java']['files'])
         self.assertIn('spring-boot-starter-web', r['project']['java']['files']['leave-desk/pom.xml'])
         self.assertEqual(verify_language(f'```markdown\n{example_spec()}```', 'python')['status'], 'verified')
+
+    def test_invoice_runs_match_generated_fixtures(self):
+        result = build(Path('danta/spec/examples/invoice_batch.spec.md').read_text())
+        files = result['project']['java']['files']
+        fixtures = json.loads(next(v for k, v in files.items() if k.endswith('/scenarios/find_overdue.json')))
+        flow = next(f for f in result['flows'] if f['name'] == 'find_overdue')
+        self.assertTrue(any(r['effects'] for r in flow['runs']))
+        for run in flow['runs']:
+            fixture = fixtures[run['name']]
+            self.assertEqual(run['store'], fixture['store'])
+            self.assertEqual(run['path'], fixture['expect']['path'])
+            self.assertEqual(run['effects'], fixture['expect']['effects'])
+
+    def test_negative_comparison_covers_both_edges(self):
+        spec = ('Spec: danta/0.1\n# System: temperature\n## Flow: monitor\n'
+                'Trigger: POST /temperature with reading int\nMode: sync\nSteps:\n'
+                '1. [Cold?] If `reading < -100`:\n   a. [Cold] Stop.\n2. [Done] Stop.\n')
+        flow = build(spec)['flows'][0]
+        self.assertEqual(flow['coverage'], 1)
+        self.assertEqual({r['input']['reading'] < -100 for r in flow['runs']}, {True, False})
+
+    def test_cli_verify_requires_requested_toolchain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run([sys.executable, '-m', 'danta', 'build',
+                                     'danta/spec/examples/help_desk.spec.md', '--out', tmp,
+                                     '--lang', 'java', '--verify'], capture_output=True, text=True,
+                                    env={**os.environ, 'PATH': tmp})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Maven (mvn) is not installed', result.stdout)
+
+    def test_unavailable_web_checks_keep_project_unverified(self):
+        from danta.codegen.project import _merge
+        backend = dict(status='verified', passed=3, total=3, detail='')
+        web = dict(status='not verified', passed=0, total=0, detail='Node.js is not installed')
+        result = _merge(backend, web)
+        self.assertEqual(result['status'], 'not verified')
+        self.assertIn(web['detail'], result['detail'])
+        self.assertEqual(_merge({**backend, 'status': 'failed'}, web)['status'], 'failed')
 
     def test_every_example_builds(self):
         # every trigger source and step kind gets a flowchart label (topic triggers once crashed the Studio)

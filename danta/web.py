@@ -8,12 +8,10 @@ Everything crosses the JavaScript boundary as JSON text or bytes.
 
 import json
 
-import os
-
 from danta.app.pipeline import build, project_zip
-from danta.app.prompt import build_prompt, examples
+from danta.app.prompt import build_prompt, design_prompt, examples
 from danta.gen.correct import build_correction_prompt
-from danta.design.context import extract as extract_design_context, format_for_prompt as format_design_context
+from danta.design.context import extract as extract_design_context
 from danta.design.parser import parse_design
 from danta.design.validate import validate as validate_design
 from danta.design.codegen import generate as design_generate
@@ -60,19 +58,7 @@ def api_verify(language):
 
 
 def api_design_prompt(spec):
-    res = compile_spec(spec)
-    if res.errors:
-        return json.dumps({'ok': False, 'error': f'{len(res.errors)} backend spec error(s) — fix those first'})
-    ctx = extract_design_context(res)
-    context_text = format_design_context(ctx)
-    skill_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'danta-design-skill.md')
-    try:
-        with open(skill_path) as f:
-            skill = f.read()
-    except OSError:
-        skill = '(design skill file not found in Pyodide bundle)'
-    prompt = skill.replace('{{system_context}}', context_text)
-    return json.dumps({'ok': True, 'prompt': prompt, 'context': ctx})
+    return json.dumps(design_prompt(spec))
 
 
 def api_design_build(spec, design_spec):
